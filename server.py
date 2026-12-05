@@ -131,8 +131,8 @@ class UmaNoteHandler(http.server.SimpleHTTPRequestHandler):
                     date_m = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', line)
                     if not date_m:
                         continue
-                    cols = [c.strip() for c in line.split('\t') if c.strip()]
-                    # 日付、競馬場、レース名、距離、馬場、着順などを柔軟に探す
+                    raw_cols = [c.strip() for c in line.lstrip('\t').split('\t')]
+                    # 日付、競馬場、レース名、距離、馬場、着順などを抽出（空セルを詰めて列ズレしないように raw_cols を使用）
                     dist_m = re.search(r'(芝|ダ)\s*(\d{4})|(\d{4})\s*(芝|ダ)', line)
                     if not dist_m:
                         continue  # 距離がない行（生年月日など）はスキップ
@@ -142,18 +142,19 @@ class UmaNoteHandler(http.server.SimpleHTTPRequestHandler):
                     cond = cond_m.group(1) if cond_m else '良'
                     time_m = re.search(r'(\d:\d{2}\.\d)', line)
                     race_time = time_m.group(1) if time_m else ''
-                    weight = f"{cols[10]}kg" if (len(cols) > 10 and re.fullmatch(r'\d{3}', cols[10])) else ''
+                    weight = f"{raw_cols[10]}kg" if (len(raw_cols) > 10 and re.fullmatch(r'\d{3}', raw_cols[10])) else ''
                     pos = None
                     rank_m = re.search(r'(\d{1,2})\s*着', line)
                     if rank_m:
                         rank = int(rank_m.group(1))
-                    elif len(cols) > 7 and re.fullmatch(r'\d{1,2}', cols[7]):
-                        rank = int(cols[7])
+                    elif len(raw_cols) > 7 and re.fullmatch(r'\d{1,2}', raw_cols[7]):
+                        rank = int(raw_cols[7])
+                    elif len(raw_cols) > 7 and raw_cols[7]:
+                        rank = raw_cols[7]  # 中止・除外など
                     else:
                         rank = '-'
-                    race_title = cols[2] if len(cols) > 2 else (cols[1] if len(cols) > 1 else '-')
-                    course_m = re.search(r'(札幌|函館|福島|新潟|東京|中山|中京|京都|阪神|小倉)', line)
-                    course = course_m.group(1) if course_m else ''
+                    race_title = raw_cols[2] if len(raw_cols) > 2 and raw_cols[2] else (raw_cols[1] if len(raw_cols) > 1 else '-')
+                    course = raw_cols[1] if len(raw_cols) > 1 else ''
                     history.append({
                         'date': f'{date_m.group(1)[2:]}/{date_m.group(2)}',
                         'course': course,
