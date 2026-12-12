@@ -32,6 +32,50 @@ def save_horse_cache(horse_name, history):
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(history, f, ensure_ascii=False, indent=2)
 
+def parse_horse_history_text(plain_text):
+    """馬ページの抽出テキストから過去走リストをパースする"""
+    history = []
+    for line in plain_text.split('\n'):
+        date_m = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', line)
+        if not date_m:
+            continue
+        raw_cols = [c.strip() for c in line.lstrip('\t').split('\t')]
+        dist_m = re.search(r'(芝|ダ)\s*(\d{4})|(\d{4})\s*(芝|ダ)', line)
+        if not dist_m:
+            continue  # 距離がない行（生年月日など）はスキップ
+        surface = (dist_m.group(1) or dist_m.group(4))
+        dist = int(dist_m.group(2) or dist_m.group(3))
+        cond_m = re.search(r'(良|稍重|重|不良)', line)
+        cond = cond_m.group(1) if cond_m else '良'
+        time_m = re.search(r'(\d:\d{2}\.\d)', line)
+        race_time = time_m.group(1) if time_m else ''
+        weight = f"{raw_cols[10]}kg" if (len(raw_cols) > 10 and re.fullmatch(r'\d{3}', raw_cols[10])) else ''
+        pos = None
+        rank_m = re.search(r'(\d{1,2})\s*着', line)
+        if rank_m:
+            rank = int(rank_m.group(1))
+        elif len(raw_cols) > 7 and re.fullmatch(r'\d{1,2}', raw_cols[7]):
+            rank = int(raw_cols[7])
+        elif len(raw_cols) > 7 and raw_cols[7]:
+            rank = raw_cols[7]  # 中止・除外など
+        else:
+            rank = '-'
+        race_title = raw_cols[2] if len(raw_cols) > 2 and raw_cols[2] else (raw_cols[1] if len(raw_cols) > 1 else '-')
+        course = raw_cols[1] if len(raw_cols) > 1 else ''
+        history.append({
+            'date': f'{date_m.group(1)[2:]}/{date_m.group(2)}',
+            'course': course,
+            'raceTitle': race_title[:12],
+            'rank': rank,
+            'surface': surface,
+            'dist': dist,
+            'cond': cond,
+            'time': race_time,
+            'weight': weight,
+            'pos': pos
+        })
+    return history
+
 class TextExtractor(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -125,48 +169,8 @@ class UmaNoteHandler(http.server.SimpleHTTPRequestHandler):
                 plain_text = ''.join(extractor.result)
                 plain_text = re.sub(r'\n\s*\n+', '\n', plain_text)
 
-                # 馬ページのテキストから過去走を抽出（日付を含む行単位でパース）
-                history = []
-                for line in plain_text.split('\n'):
-                    date_m = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', line)
-                    if not date_m:
-                        continue
-                    raw_cols = [c.strip() for c in line.lstrip('\t').split('\t')]
-                    # 日付、競馬場、レース名、距離、馬場、着順などを抽出（空セルを詰めて列ズレしないように raw_cols を使用）
-                    dist_m = re.search(r'(芝|ダ)\s*(\d{4})|(\d{4})\s*(芝|ダ)', line)
-                    if not dist_m:
-                        continue  # 距離がない行（生年月日など）はスキップ
-                    surface = (dist_m.group(1) or dist_m.group(4))
-                    dist = int(dist_m.group(2) or dist_m.group(3))
-                    cond_m = re.search(r'(良|稍重|重|不良)', line)
-                    cond = cond_m.group(1) if cond_m else '良'
-                    time_m = re.search(r'(\d:\d{2}\.\d)', line)
-                    race_time = time_m.group(1) if time_m else ''
-                    weight = f"{raw_cols[10]}kg" if (len(raw_cols) > 10 and re.fullmatch(r'\d{3}', raw_cols[10])) else ''
-                    pos = None
-                    rank_m = re.search(r'(\d{1,2})\s*着', line)
-                    if rank_m:
-                        rank = int(rank_m.group(1))
-                    elif len(raw_cols) > 7 and re.fullmatch(r'\d{1,2}', raw_cols[7]):
-                        rank = int(raw_cols[7])
-                    elif len(raw_cols) > 7 and raw_cols[7]:
-                        rank = raw_cols[7]  # 中止・除外など
-                    else:
-                        rank = '-'
-                    race_title = raw_cols[2] if len(raw_cols) > 2 and raw_cols[2] else (raw_cols[1] if len(raw_cols) > 1 else '-')
-                    course = raw_cols[1] if len(raw_cols) > 1 else ''
-                    history.append({
-                        'date': f'{date_m.group(1)[2:]}/{date_m.group(2)}',
-                        'course': course,
-                        'raceTitle': race_title[:12],
-                        'rank': rank,
-                        'surface': surface,
-                        'dist': dist,
-                        'cond': cond,
-                        'time': race_time,
-                        'weight': weight,
-                        'pos': pos
-                    })
+                # 馬ページのテキストから過去走を抽出
+                history = parse_horse_history_text(plain_text)
 
                 print(f"  -> parsed {len(history)} races for {horse_name}")
                 if len(history) > 0:

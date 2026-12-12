@@ -24,3 +24,13 @@ JRAの出馬表URLを入力するだけで、各馬の血統（系統色分け�
    ```
 2. ブラウザで `http://localhost:8000` を開きます。
 3. 右上の **「📋 出馬表を取り込む」** からJRAの出馬表URLを入力して **「URL取得」** を押します。
+
+## テストの実行
+
+```bash
+# Pythonパーサーのテスト
+python3 -m unittest discover -s tests
+
+# JavaScriptパーサーのテスト
+node --test tests/test_parser.mjs
+```
