@@ -452,6 +452,41 @@ async function fetchAllHorseHistories(horseLinks) {
   statusEl.textContent = origText;
 }
 
+// JRA出馬表ヘッダーからレース条件（レース名・競馬場・距離・芝/ダ・馬場）を抽出
+function parseJraRaceMeta(raw) {
+  const header = raw.split(/枠1白/)[0] || raw.slice(0, 1500);
+  const courseMatch = header.match(/\d+回(札幌|函館|福島|新潟|東京|中山|中京|京都|阪神|小倉)\d+日/) || header.match(/(札幌|函館|福島|新潟|東京|中山|中京|京都|阪神|小倉)/);
+  const course = courseMatch ? courseMatch[1] : SAMPLE_RACE.course;
+
+  // 例: "1,600 メートル （芝・右 外）" / "コース：1,600メートル（ダート・左）"
+  let distance = SAMPLE_RACE.distance;
+  let surface = SAMPLE_RACE.surface;
+  const distMatch1 = header.match(/(\d,?\d{3})\s*メートル\s*[（(]\s*(芝|ダート|ダ)/);
+  const distMatch2 = header.match(/(芝|ダート|ダ)\s*(\d,?\d{3})\s*m?/);
+  const distMatch3 = header.match(/(\d,?\d{3})\s*メートル/);
+  if (distMatch1) {
+    distance = parseInt(distMatch1[1].replace(',', ''), 10);
+    surface = distMatch1[2].startsWith('ダ') ? 'ダ' : '芝';
+  } else if (distMatch2) {
+    surface = distMatch2[1].startsWith('ダ') ? 'ダ' : '芝';
+    distance = parseInt(distMatch2[2].replace(',', ''), 10);
+  } else if (distMatch3) {
+    distance = parseInt(distMatch3[1].replace(',', ''), 10);
+    if (/ダート/.test(header)) surface = 'ダ';
+  }
+
+  const condMatch = header.match(/馬場[^\n]*?(良|稍重|重|不良)/);
+  const condition = condMatch ? condMatch[1] : '良';
+
+  // レース名（例: "第78回阪神ジュベナイルフィリーズ" など）
+  const nameMatch = header.match(/第\d+回[^\n\t]+/) || header.match(/11レース\s*([^\n\t]+)/);
+  const name = nameMatch ? nameMatch[0].replace(/\s+/g, ' ').trim().slice(0, 30) : '取り込みレース (JRA出馬表)';
+  const gradeMatch = header.match(/(GⅠ|GⅡ|GⅢ|G1|G2|G3)/);
+  const grade = gradeMatch ? gradeMatch[1] : '';
+
+  return { name, grade, course, surface, distance, condition };
+}
+
 // URLからデータ取り込み（server.py経由）
 window.importFromUrl = async function() {
   const url = document.getElementById('importUrlInput').value.trim();
@@ -466,9 +501,10 @@ window.importFromUrl = async function() {
     const horses = parseJraText(data.text);
     if (horses.length > 0) {
       const isDifferentRace = currentRace.sourceUrl !== url;
+      const meta = parseJraRaceMeta(data.text);
       currentRace = {
         ...SAMPLE_RACE,
-        name: '取り込みレース (JRA出馬表)',
+        ...meta,
         sourceUrl: url,
         horses
       };
